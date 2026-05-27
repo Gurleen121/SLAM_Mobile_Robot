@@ -1,0 +1,64 @@
+# ros_gz_bridge topic configuration.
+# Specifying gz_topic_name and ros_topic_name separately bypasses the
+# parameter_bridge remapping bug where dynamically-created ROS2 publishers
+# ignore Node-level remappings and publish to the raw Gazebo topic name.
+
+- gz_topic_name: "/clock"
+  ros_topic_name: "/clock"
+  gz_type_name: "gz.msgs.Clock"
+  ros_type_name: "rosgraph_msgs/msg/Clock"
+  subscriber_queue: 10
+  publisher_queue: 10
+  lazy: false
+
+# ROS2 → Gazebo: velocity commands from bubble_band_controller to DiffDrive plugin
+# DiffDrive uses <topic>/cmd_vel</topic> (global scope, leading slash) so the bridge
+# must publish to the global Gazebo topic /cmd_vel — same pattern as /tf.
+- gz_topic_name: "/cmd_vel"
+  ros_topic_name: "/cmd_vel"
+  gz_type_name: "gz.msgs.Twist"
+  ros_type_name: "geometry_msgs/msg/Twist"
+  subscriber_queue: 10
+  publisher_queue: 10
+  lazy: false
+
+# Gazebo → ROS2: wheel odometry from DiffDrive plugin
+- gz_topic_name: "/model/mr_robot/odom"
+  ros_topic_name: "/odom"
+  gz_type_name: "gz.msgs.Odometry"
+  ros_type_name: "nav_msgs/msg/Odometry"
+  subscriber_queue: 10
+  publisher_queue: 10
+  lazy: false
+
+# Gazebo → ROS2: dynamic TF (odom→base_footprint) from DiffDrive plugin.
+# THIS IS CRITICAL — slam_toolbox needs odom→base_footprint on /tf to work.
+#
+# The DiffDrive plugin uses <tf_topic>/tf</tf_topic> with a leading slash,
+# which means Gazebo publishes to the GLOBAL topic /tf — NOT /model/mr_robot/tf.
+# The bridge must listen to Gazebo /tf, not /model/mr_robot/tf.
+- gz_topic_name: "/tf"
+  ros_topic_name: "/tf"
+  gz_type_name: "gz.msgs.Pose_V"
+  ros_type_name: "tf2_msgs/msg/TFMessage"
+  subscriber_queue: 10
+  publisher_queue: 10
+  lazy: false
+
+# Gazebo → ROS2: LiDAR scan → /scan_raw so scan_frame_fixer can fix frame_id
+- gz_topic_name: "/scan"
+  ros_topic_name: "/scan_raw"
+  gz_type_name: "gz.msgs.LaserScan"
+  ros_type_name: "sensor_msgs/msg/LaserScan"
+  subscriber_queue: 10
+  publisher_queue: 10
+  lazy: false
+
+# Gazebo → ROS2: wheel joint states
+- gz_topic_name: "/model/mr_robot/joint_states"
+  ros_topic_name: "/joint_states"
+  gz_type_name: "gz.msgs.Model"
+  ros_type_name: "sensor_msgs/msg/JointState"
+  subscriber_queue: 10
+  publisher_queue: 10
+  lazy: false

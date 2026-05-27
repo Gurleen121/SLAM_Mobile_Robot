@@ -1,0 +1,358 @@
+<?xml version="1.0" ?>
+<!--
+  SLAM_MR World: S-Shaped Maze Navigation Arena (10 x 10 m)
+
+  Layout (top-down, +X = north, +Y = east):
+
+    y  -5     -1.5   0    +1.5    +5
+       ├──────╫───────────╫───────┤
+  x=+5 │      ║           ║       │  ← north/exit wall
+       │      ║ BARRIER2  ║ EXIT  │    barrier_2 covers y=[-0.5..+5]
+       │      ║  (gap at  ║  ⬛⬛ │    gap at y=[-5..-0.5]
+       │      ║  y<-0.5)  ║       │
+  x=0  │      ║     ┃     ║       │
+       │      ║     ┃     ║       │
+       │ENTRY ║     ┃     ║       │  barrier_1 covers y=[-5..+0.5]
+       │⬛⬛  ║BARR.1     ║       │    gap at y=[+0.5..+5]
+  x=-5 │      ║(gap y>0.5)║       │  ← south/entry wall
+       ├──────╫───────────╫───────┤
+
+  Robot spawn (ENTRY):  x = -4.0, y = 0.0  → facing north (+x)
+  Goal   (EXIT):        x = +4.0, y = 0.0
+
+  S-Path the robot must discover through SLAM:
+    (-4,0) → go east, deflected north by barrier_1 → pass barrier_1 gap (y>0.5)
+           → traverse middle zone diagonally south → pass barrier_2 gap (y<-0.5)
+           → head northeast to (+4, 0)
+-->
+<sdf version="1.8">
+  <world name="slam_world">
+
+    <!-- ==================== Physics & Core Plugins ==================== -->
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="ignition-gazebo-physics-system"
+            name="ignition::gazebo::systems::Physics"/>
+    <plugin filename="ignition-gazebo-user-commands-system"
+            name="ignition::gazebo::systems::UserCommands"/>
+    <plugin filename="ignition-gazebo-scene-broadcaster-system"
+            name="ignition::gazebo::systems::SceneBroadcaster"/>
+    <plugin filename="ignition-gazebo-sensors-system"
+            name="ignition::gazebo::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <!-- ==================== Lighting ==================== -->
+    <light name="sun" type="directional">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- ==================== Ground Plane ==================== -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+          <surface>
+            <friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+          <material>
+            <ambient>0.32 0.32 0.32 1.0</ambient>
+            <diffuse>0.65 0.65 0.65 1.0</diffuse>
+            <specular>0.05 0.05 0.05 1.0</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ==================== Boundary Walls (10 x 10 m arena) ==================== -->
+    <!-- North wall  (+X side, the EXIT side) -->
+    <model name="wall_north">
+      <static>true</static>
+      <pose>5.0 0.0 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>0.2 10.0 1.0</size></box></geometry></collision>
+        <visual name="vis">
+          <geometry><box><size>0.2 10.0 1.0</size></box></geometry>
+          <material><ambient>0.88 0.88 0.88 1</ambient><diffuse>0.78 0.78 0.78 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- South wall  (-X side, the ENTRY side) -->
+    <model name="wall_south">
+      <static>true</static>
+      <pose>-5.0 0.0 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>0.2 10.0 1.0</size></box></geometry></collision>
+        <visual name="vis">
+          <geometry><box><size>0.2 10.0 1.0</size></box></geometry>
+          <material><ambient>0.88 0.88 0.88 1</ambient><diffuse>0.78 0.78 0.78 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- East wall (+Y side) -->
+    <model name="wall_east">
+      <static>true</static>
+      <pose>0.0 5.0 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>10.0 0.2 1.0</size></box></geometry></collision>
+        <visual name="vis">
+          <geometry><box><size>10.0 0.2 1.0</size></box></geometry>
+          <material><ambient>0.88 0.88 0.88 1</ambient><diffuse>0.78 0.78 0.78 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- West wall (-Y side) -->
+    <model name="wall_west">
+      <static>true</static>
+      <pose>0.0 -5.0 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>10.0 0.2 1.0</size></box></geometry></collision>
+        <visual name="vis">
+          <geometry><box><size>10.0 0.2 1.0</size></box></geometry>
+          <material><ambient>0.88 0.88 0.88 1</ambient><diffuse>0.78 0.78 0.78 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ==================== Entry Zone Markers (GREEN) ==================== -->
+    <!-- Two bright green pillars flanking the robot start position at (-4, 0) -->
+
+    <model name="entry_pillar_left">
+      <static>true</static>
+      <pose>-4.7 0.85 0.75 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.07</radius><length>1.5</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.07</radius><length>1.5</length></cylinder></geometry>
+          <material>
+            <ambient>0.05 0.75 0.05 1.0</ambient>
+            <diffuse>0.05 0.85 0.05 1.0</diffuse>
+            <specular>0.1 0.9 0.1 1.0</specular>
+            <emissive>0.0 0.3 0.0 1.0</emissive>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="entry_pillar_right">
+      <static>true</static>
+      <pose>-4.7 -0.85 0.75 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.07</radius><length>1.5</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.07</radius><length>1.5</length></cylinder></geometry>
+          <material>
+            <ambient>0.05 0.75 0.05 1.0</ambient>
+            <diffuse>0.05 0.85 0.05 1.0</diffuse>
+            <specular>0.1 0.9 0.1 1.0</specular>
+            <emissive>0.0 0.3 0.0 1.0</emissive>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Green floor pad at entry zone (visual only, no collision) -->
+    <model name="entry_floor_pad">
+      <static>true</static>
+      <pose>-4.0 0.0 0.01 0 0 0</pose>
+      <link name="link">
+        <visual name="vis">
+          <geometry><box><size>0.9 1.6 0.02</size></box></geometry>
+          <material>
+            <ambient>0.05 0.6 0.05 1.0</ambient>
+            <diffuse>0.05 0.7 0.05 0.9</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ==================== Exit Zone Markers (RED) ==================== -->
+    <!-- Two bright red pillars flanking the goal position at (+4, 0) -->
+
+    <model name="exit_pillar_left">
+      <static>true</static>
+      <pose>4.7 0.85 0.75 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.07</radius><length>1.5</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.07</radius><length>1.5</length></cylinder></geometry>
+          <material>
+            <ambient>0.80 0.05 0.05 1.0</ambient>
+            <diffuse>0.90 0.05 0.05 1.0</diffuse>
+            <specular>0.95 0.1 0.1 1.0</specular>
+            <emissive>0.35 0.0 0.0 1.0</emissive>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="exit_pillar_right">
+      <static>true</static>
+      <pose>4.7 -0.85 0.75 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.07</radius><length>1.5</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.07</radius><length>1.5</length></cylinder></geometry>
+          <material>
+            <ambient>0.80 0.05 0.05 1.0</ambient>
+            <diffuse>0.90 0.05 0.05 1.0</diffuse>
+            <specular>0.95 0.1 0.1 1.0</specular>
+            <emissive>0.35 0.0 0.0 1.0</emissive>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Red floor pad at exit zone (visual only, no collision) -->
+    <model name="exit_floor_pad">
+      <static>true</static>
+      <pose>4.0 0.0 0.01 0 0 0</pose>
+      <link name="link">
+        <visual name="vis">
+          <geometry><box><size>0.9 1.6 0.02</size></box></geometry>
+          <material>
+            <ambient>0.7 0.05 0.05 1.0</ambient>
+            <diffuse>0.8 0.05 0.05 0.9</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ==================== S-Maze Barriers ==================== -->
+
+    <!--
+      BARRIER 1 (at x = -1.5):
+        Covers y = [-5.0 .. +0.5]  →  GAP at y = [+0.5 .. +5.0]
+        Robot must go east (+y) to pass through the northern gap.
+    -->
+    <model name="barrier_1">
+      <static>true</static>
+      <!-- centre at y = (-5.0 + 0.5) / 2 = -2.25 -->
+      <pose>-1.5 -2.25 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><box><size>0.2 5.5 1.0</size></box></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><box><size>0.2 5.5 1.0</size></box></geometry>
+          <material>
+            <ambient>0.45 0.45 0.75 1.0</ambient>
+            <diffuse>0.40 0.40 0.70 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!--
+      BARRIER 2 (at x = +1.5):
+        Covers y = [-0.5 .. +5.0]  →  GAP at y = [-5.0 .. -0.5]
+        Robot must go west (-y) to pass through the southern gap.
+    -->
+    <model name="barrier_2">
+      <static>true</static>
+      <!-- centre at y = (-0.5 + 5.0) / 2 = +2.25 -->
+      <pose>1.5 2.25 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><box><size>0.2 5.5 1.0</size></box></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><box><size>0.2 5.5 1.0</size></box></geometry>
+          <material>
+            <ambient>0.45 0.45 0.75 1.0</ambient>
+            <diffuse>0.40 0.40 0.70 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ==================== Scattered Obstacles ==================== -->
+
+    <!-- Cylinder in starting zone (forces careful initial navigation) -->
+    <model name="obs_cyl_start">
+      <static>true</static>
+      <pose>-3.0 -3.2 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.28</radius><length>1.0</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.28</radius><length>1.0</length></cylinder></geometry>
+          <material>
+            <ambient>0.80 0.35 0.10 1.0</ambient>
+            <diffuse>0.80 0.35 0.10 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Box in the middle upper passage (forces bubble band to route around it) -->
+    <model name="obs_box_mid">
+      <static>true</static>
+      <pose>-0.2 2.2 0.5 0 0 0.4</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><box><size>0.85 0.85 1.0</size></box></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><box><size>0.85 0.85 1.0</size></box></geometry>
+          <material>
+            <ambient>0.80 0.35 0.10 1.0</ambient>
+            <diffuse>0.80 0.35 0.10 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Cylinder near exit zone (adds final-approach challenge) -->
+    <model name="obs_cyl_exit">
+      <static>true</static>
+      <pose>3.2 -2.8 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.28</radius><length>1.0</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.28</radius><length>1.0</length></cylinder></geometry>
+          <material>
+            <ambient>0.80 0.35 0.10 1.0</ambient>
+            <diffuse>0.80 0.35 0.10 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>
