@@ -212,7 +212,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 40; 40; 48
-    Fixed Frame: map
+    Fixed Frame: odom
     Frame Rate: 30
   Name: root
   Tools:

@@ -51,7 +51,7 @@ class APFController(Node):
         self.declare_parameter('goal_tolerance',  0.6)   # m — success radius
         self.declare_parameter('k_att',           0.8)   # attractive force gain
         self.declare_parameter('k_rep',           0.8)   # repulsive force gain
-        self.declare_parameter('k_tang',          1.0)   # tangential bypass gain
+        self.declare_parameter('k_tang',          2.5)   # tangential bypass gain
         self.declare_parameter('d_influence',     1.0)   # obstacle influence radius (m)
         self.declare_parameter('d_safe',          0.33)  # danger zone radius (m) — slow down
         self.declare_parameter('max_linear_vel',  0.30)  # m/s
@@ -85,6 +85,7 @@ class APFController(Node):
         self.node_start       = time.time()
         self.stuck_check_time = time.time()
         self.stuck_check_pos  = (0.0, 0.0)
+        self.stuck_check_dist = math.hypot(self.goal_x, self.goal_y)  # dist to goal at last check
         self.recover_start    = 0.0
         self._tick = 0
 
@@ -217,6 +218,7 @@ class APFController(Node):
                 self.state            = self.S_DRIVE
                 self.stuck_check_time = now
                 self.stuck_check_pos  = (self.rx, self.ry)
+                self.stuck_check_dist = math.hypot(self.goal_x - self.rx, self.goal_y - self.ry)
                 self.get_logger().info('[APF] All sensors ready — starting navigation')
                 return
             if self._tick % 30 == 0:
@@ -243,19 +245,22 @@ class APFController(Node):
                     '\n[APF] *** GOAL REACHED — Robot arrived at EXIT! ***\n')
                 return
 
-            # Stuck detection
+            # Stuck detection — measures progress toward the GOAL, not just movement.
+            # A robot orbiting an obstacle keeps moving (old check passes) but never
+            # gets closer to the goal (new check catches it).
             if now - self.stuck_check_time > self.stuck_timeout:
-                progress = math.hypot(self.rx - self.stuck_check_pos[0],
-                                      self.ry - self.stuck_check_pos[1])
-                if progress < self.stuck_thresh:
+                d_goal_now    = math.hypot(self.goal_x - self.rx, self.goal_y - self.ry)
+                goal_progress = self.stuck_check_dist - d_goal_now  # positive = closer
+                if goal_progress < self.stuck_thresh:
                     self.get_logger().warn(
-                        f'[APF] Stuck! ({progress:.2f}m in {self.stuck_timeout:.0f}s) '
-                        f'— spinning to escape')
+                        f'[APF] Orbit/stuck detected! goal progress={goal_progress:.2f}m '
+                        f'in {self.stuck_timeout:.0f}s — spinning to escape')
                     self.state         = self.S_RECOVER
                     self.recover_start = now
                     return
                 self.stuck_check_time = now
                 self.stuck_check_pos  = (self.rx, self.ry)
+                self.stuck_check_dist = d_goal_now
 
             fx, fy  = self._compute_apf()
             f_mag   = math.hypot(fx, fy)
@@ -267,15 +272,16 @@ class APFController(Node):
             a_err    = self._wrap(desired - self.ryaw)
             clr      = self._min_clearance()
 
-            # Scale linear vel by: how aligned we are with force + how much clearance
-            ang_scale = max(0.05, 1.0 - abs(a_err) / math.pi)
+            # cos(a_err): 1.0 when aligned, 0.0 at 90°, negative (→ 0) beyond.
+            # Robot rotates in place when misaligned ≥ 90° instead of arcing sideways.
+            ang_scale = max(0.0, math.cos(a_err))
             clr_scale = float(np.clip((clr - self.d_safe) / self.d_safe, 0.1, 1.0))
 
             lin = min(self.max_lin, f_mag * 0.4) * ang_scale * clr_scale
             ang = float(np.clip(self.ang_kp * a_err, -self.max_ang, self.max_ang))
 
             t = Twist()
-            t.linear.x  = max(0.0, lin)
+            t.linear.x  = lin
             t.angular.z = ang
             self.cmd_pub.publish(t)
 
@@ -293,6 +299,7 @@ class APFController(Node):
                 self.state            = self.S_DRIVE
                 self.stuck_check_time = now
                 self.stuck_check_pos  = (self.rx, self.ry)
+                self.stuck_check_dist = math.hypot(self.goal_x - self.rx, self.goal_y - self.ry)
             else:
                 t = Twist()
                 t.angular.z = 1.2

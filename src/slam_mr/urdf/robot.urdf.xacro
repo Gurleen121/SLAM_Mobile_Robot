@@ -256,7 +256,7 @@
       <always_on>true</always_on>
       <visualize>true</visualize>
       <update_rate>10.0</update_rate>
-      <topic>scan</topic>
+      <topic>/scan</topic>
       <ray>
         <scan>
           <horizontal>

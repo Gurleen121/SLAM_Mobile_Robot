@@ -8,7 +8,18 @@ in robot_state_publisher's TF tree.  We overwrite it with 'laser_frame', which d
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import LaserScan
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPolicy, qos_profile_sensor_data
+
+# Publish /scan with Reliable QoS so all subscribers work:
+# - SLAM toolbox (sensor_data = Best Effort) ← Reliable pub + Best Effort sub is compatible
+# - Nav2 costmap (Reliable) ← needs Reliable pub
+# - RViz LaserScan (Best Effort) ← compatible
+_PUB_QOS = QoSProfile(
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.VOLATILE,
+    history=HistoryPolicy.KEEP_LAST,
+    depth=10,
+)
 
 
 class ScanFrameFixer(Node):
@@ -16,7 +27,7 @@ class ScanFrameFixer(Node):
         super().__init__('scan_frame_fixer')
         self.declare_parameter('target_frame', 'laser_frame')
         self._frame = self.get_parameter('target_frame').value
-        self._pub = self.create_publisher(LaserScan, '/scan', qos_profile_sensor_data)
+        self._pub = self.create_publisher(LaserScan, '/scan', _PUB_QOS)
         self.create_subscription(LaserScan, '/scan_raw', self._cb, qos_profile_sensor_data)
         self._count = 0
         self.create_timer(5.0, self._heartbeat)
