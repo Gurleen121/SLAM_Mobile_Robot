@@ -1,219 +1,160 @@
-# SLAM Mobile Robot — Autonomous Maze Navigation
+# SLAM Mobile Robot — Autonomous S-Maze Navigation
 
-A fully simulated autonomous mobile robot that navigates through an S-shaped obstacle maze using **SLAM-based localisation** and a **reactive Artificial Potential Field (APF)** controller — all inside **Ignition Gazebo (Fortress)** with **ROS 2 Humble**.
-
----
-
-## Demo
-
-https://github.com/user-attachments/assets/Simulation.mp4
-
-> Robot navigating the S-maze from ENTRY (green pad) to EXIT (red pillars) using APF + SLAM.
-
-![Gazebo World](media/screenshots/gazebo_world.png)
-*The S-shaped maze world: entry zone (green), two barrier walls, cylindrical and box obstacles, exit zone (red pillars).*
-
-![Robot Moving](media/screenshots/robot_moving.png)
-*Robot actively navigating through the first passage.*
+A fully simulated autonomous mobile robot that builds a map of an unknown S-shaped maze in real time using **SLAM Toolbox** and navigates from entry to exit using the **Nav2 A\* global planner** and **Regulated Pure Pursuit (RPP) controller** — all inside **Ignition Gazebo Fortress** with **ROS 2 Humble**.
 
 ---
 
-## Architecture
+## Stack
+
+| Layer | Technology |
+|---|---|
+| Simulation | Ignition Gazebo 6 (Fortress) |
+| Robot framework | ROS 2 Humble |
+| Mapping | SLAM Toolbox — online async |
+| Global planner | Nav2 NavFn A\* |
+| Local controller | Nav2 Regulated Pure Pursuit (RPP) |
+| Sensor bridge | ros_gz_bridge (parameter_bridge) |
+
+---
+
+## How It Works
 
 ```
 Ignition Gazebo
-  └─ DiffDrive plugin  ──/tf (odom→base_footprint)──►  ros_gz_bridge
-  └─ GPU LiDAR sensor  ──/scan_raw──────────────────►  ros_gz_bridge
-                                                              │
-                                                    scan_frame_fixer
-                                                    (fixes frame_id)
-                                                              │ /scan
-                                                        slam_toolbox
-                                                    (map→odom TF + /map)
-                                                              │
-                                                     apf_controller
-                                              (reads TF pose + /scan)
-                                                              │ /cmd_vel
-                                                       ros_gz_bridge
-                                                              │
-                                                   DiffDrive plugin
+  └─ GPU LiDAR ──/scan──────► ros_gz_bridge ──/scan_raw──► scan_frame_fixer ──/scan──►┐
+  └─ DiffDrive  ──/tf────────► ros_gz_bridge ──/tf─────────────────────────────────────┤
+                                                                                        ▼
+                                                                                 SLAM Toolbox
+                                                                           (map → odom TF + /map)
+                                                                                        │
+                                                                               Nav2 planner_server
+                                                                               (A* on occupancy grid)
+                                                                                        │ global path
+                                                                              Nav2 controller_server
+                                                                              (RPP tracks the path)
+                                                                                        │ /cmd_vel
+                                                                               ros_gz_bridge
+                                                                                        │
+                                                                               DiffDrive plugin
 ```
 
-### Key components
-
-| Node | Role |
-|---|---|
-| `slam_toolbox` | Online async SLAM — builds occupancy map, publishes `map→odom` TF |
-| `scan_frame_fixer` | Relay node — rewrites LiDAR `frame_id` from Gazebo's internal name to `laser_frame` so slam_toolbox can look up the TF chain |
-| `apf_controller` | Reactive navigation brain — APF forces from SLAM pose + LiDAR scan → `/cmd_vel` |
-| `ros_gz_bridge` | Bidirectional ROS 2 ↔ Gazebo topic translation |
-| `robot_state_publisher` | Publishes `base_footprint→laser_frame` static TF from URDF |
+1. **Gazebo** spawns the robot at the maze entry and simulates a 360° GPU LiDAR at 10 Hz.
+2. **SLAM Toolbox** processes scans and incrementally builds an occupancy grid, publishing the `map → odom` transform as the robot explores.
+3. **Nav2** receives the live map. The **A\*** planner computes a global collision-free path on the costmap. The **Regulated Pure Pursuit** controller tracks that path — slowing near obstacles, replanning at 1 Hz as new map areas are revealed.
+4. **autonomous_navigator** sends four sequential waypoints that thread both S-maze barriers and reach the EXIT.
+5. **scan_frame_fixer** corrects the Gazebo-scoped LiDAR `frame_id` to `laser_frame` so SLAM Toolbox can resolve it in the TF tree.
 
 ---
 
-## Robot
+## S-Maze Layout
 
-3-wheeled differential drive robot (`mr_robot`):
+```
+ y  -5      -1.5    0    +1.5     +5
+    ├────────╫────────────╫────────┤   x = +5  (north / exit wall)
+    │        ║            ║  EXIT  │
+    │        ║  BARRIER 2 ║  ●  ● │   barrier_2: covers y = [-0.5 .. +5]
+    │        ║            ║        │              gap at y < -0.5
+    │        ╫ - - - - - -╫        │
+    │        ║            ║        │
+    │  ENTRY ║  BARRIER 1 ║        │   barrier_1: covers y = [-5 .. +0.5]
+    │  ●  ●  ║            ║        │              gap at y > +0.5
+    ├────────╫────────────╫────────┤   x = -5  (south / entry wall)
 
-- **Drive**: 2 rear wheels (DiffDrive plugin), 1 front caster
-- **Sensor**: 360° GPU LiDAR (270 rays, 8 m range, 10 Hz)
-- **Footprint**: ~0.3 m wide, 0.4 m long
-- **Max speed**: 0.30 m/s linear, 1.50 rad/s angular
+Robot spawn:  world (-4,  0)  →  map ( 0, 0)
+Goal (EXIT):  world (+4,  0)  →  map (+8, 0)
+```
+
+Additional scattered obstacles: two cylinders (near entry and exit) and one box (mid-corridor).
 
 ---
 
-## APF Controller
+## Waypoint Sequence
 
-The robot uses a **goal-directed Artificial Potential Field** with a **tangential bypass** extension to handle narrow passages and avoid orbit traps.
+`autonomous_navigator.py` sends these four Nav2 goals in order (map frame):
 
-### Forces
-
-```
-F_att = k_att × unit(goal − robot)          — constant pull toward exit
-F_rep = Σ k_rep × (1/d − 1/d_inf) / d²     — Khatib repulsion per LiDAR hit
-F_tang = Σ k_tang × block × (goal_unit − (goal·rep)×rep_unit)
-                                             — tangential bypass for blocking obstacles
-```
-
-`F_tang` activates only when an obstacle is **between the robot and the goal** (`dot(rep, goal) < 0`). It steers the robot *around* obstacles rather than letting it orbit.
-
-### States
-
-```
-WAITING  →  DRIVING  →  DONE
-                ↕
-            RECOVERING  (spin 5 s if stuck)
-```
-
-### Parameters (tunable via launch file)
-
-| Parameter | Default | Description |
+| # | Position | Purpose |
 |---|---|---|
-| `goal_x` / `goal_y` | `8.0` / `0.0` | Exit in map frame (robot spawns at world −4 m, so map +8 m = world +4 m) |
-| `k_att` | `0.8` | Attractive force gain |
-| `k_rep` | `0.8` | Radial repulsion gain |
-| `k_tang` | `1.0` | Tangential bypass gain |
-| `d_influence` | `1.0` | Obstacle influence radius (m) |
-| `d_safe` | `0.33` | Danger zone — linear speed scaled down below this clearance |
-| `startup_delay` | `10.0` | Wait for SLAM to warm up before driving |
-| `stuck_timeout` | `7.0` | Progress check window (s) |
-| `stuck_threshold` | `0.15` | Minimum progress per window (m) |
+| 1 | (2.5, +1.2) | Approach barrier 1 — enter the northern gap (y > +0.5) |
+| 2 | (4.0, +0.8) | Through barrier 1, mid-corridor |
+| 3 | (5.5, −1.2) | Approach barrier 2 — enter the southern gap (y < −0.5) |
+| 4 | (8.0,  0.0) | EXIT |
+
+If a waypoint is rejected (costmap not yet expanded that far), the navigator retries every 4 seconds until the SLAM map grows enough to plan.
 
 ---
 
-## World
+## Package Structure
 
-`worlds/slam_world.sdf` — enclosed rectangular arena (~10 × 8 m):
-
-| Object | Description |
-|---|---|
-| `barrier_1`, `barrier_2` | Two S-shaped horizontal walls forcing slalom navigation |
-| `obs_cyl_start` | Cylinder near entry |
-| `obs_box_mid` | Box obstacle in the mid-section |
-| `obs_cyl_exit` | Cylinder near exit |
-| Entry zone | Green floor pad + green pillars at `(−4, 0)` |
-| Exit zone | Red floor pad + red pillars at `(+4, 0)` |
+```
+slam_mr/
+├── config/
+│   ├── mapper_params_online_async.yaml   # SLAM Toolbox parameters
+│   ├── nav2_params.yaml                  # A* planner + RPP controller + costmap config
+│   ├── navigate_to_pose.xml              # Behaviour Tree (ComputePath + FollowPath + ClearCostmap)
+│   ├── ros_gz_bridge.yaml                # Gazebo ↔ ROS 2 topic bridge config (explicit directions)
+│   └── robot.rviz                        # RViz layout
+├── launch/
+│   └── bringup.launch.py                 # Full system launch
+├── scripts/
+│   ├── autonomous_navigator.py           # Sends Nav2 NavigateToPose waypoint goals
+│   └── scan_frame_fixer.py              # Relays /scan_raw → /scan with correct frame_id
+├── urdf/
+│   └── robot.urdf.xacro                  # Differential-drive robot + GPU LiDAR
+└── worlds/
+    └── slam_world.sdf                    # S-maze world with headless sensor rendering
+```
 
 ---
 
 ## Prerequisites
 
-| Dependency | Version |
-|---|---|
-| Ubuntu | 22.04 |
-| ROS 2 | Humble |
-| Ignition Gazebo | Fortress (gz-sim 6) |
-| ros_gz | Humble |
-| slam_toolbox | Humble |
-| Python | 3.10+ |
-| numpy | any |
-
 ```bash
-sudo apt install ros-humble-slam-toolbox \
-                 ros-humble-ros-gz \
-                 ros-humble-robot-state-publisher \
-                 ros-humble-xacro \
-                 ros-humble-rviz2 \
-                 python3-numpy
+sudo apt install \
+  ros-humble-slam-toolbox \
+  ros-humble-navigation2 \
+  ros-humble-nav2-bringup \
+  ros-humble-ros-gz \
+  ros-humble-robot-state-publisher \
+  ros-humble-xacro \
+  ros-humble-rviz2
 ```
 
-> **NVIDIA GPU note**: This project requires OGRE2 for the GPU LiDAR sensor.
-> On laptops with NVIDIA PRIME on-demand (hybrid graphics), the launch file automatically sets
-> `__NV_PRIME_RENDER_OFFLOAD=1` and selects the NVIDIA EGL vendor so Gazebo uses the dGPU.
-> If you have an AMD/Intel-only system, change `gpu_lidar` → `lidar` in `urdf/robot.urdf.xacro`
-> and `ogre2` → `ogre` in `worlds/slam_world.sdf`.
+> **GPU note:** The GPU LiDAR sensor requires OGRE2. On NVIDIA Optimus / PRIME laptops the launch file automatically sets `__NV_PRIME_RENDER_OFFLOAD=1` so Gazebo uses the discrete GPU for headless sensor rendering.
 
 ---
 
-## Build & Run
+## Build and Run
 
 ```bash
-# 1. Clone
-git clone https://github.com/<your-username>/SLAM_MR.git
-cd SLAM_MR
-
-# 2. Build
-colcon build --packages-select slam_mr
-
-# 3. Source
+# Clone and build
+git clone https://github.com/Gurleen121/SLAM_Mobile_Robot.git
+cd SLAM_Mobile_Robot
+colcon build --symlink-install
 source install/setup.bash
 
-# 4. Launch
-ros2 launch slam_mr bringup.launch.py
-
-# Optional: open RViz2 alongside
-ros2 launch slam_mr bringup.launch.py rviz:=true
+# Launch (Nav2 A* + RPP + SLAM + RViz)
+ros2 launch slam_mr bringup.launch.py rviz:=true full_nav2:=true
 ```
 
-The robot waits 10 seconds for SLAM to initialise, then starts driving autonomously toward the exit.
-
----
-
-## File Structure
-
-```
-src/slam_mr/
-├── CMakeLists.txt
-├── package.xml
-├── launch/
-│   └── bringup.launch.py          # Full simulation launch
-├── urdf/
-│   └── robot.urdf.xacro           # Robot URDF (3-wheel diff drive + GPU LiDAR)
-├── worlds/
-│   └── slam_world.sdf             # S-maze Gazebo world
-├── config/
-│   ├── mapper_params_online_async.yaml   # slam_toolbox settings
-│   ├── ros_gz_bridge.yaml                # ROS2↔Gazebo topic bridge config
-│   ├── nav2_params.yaml                  # Nav2 params (retained, not used by APF)
-│   └── robot.rviz                        # RViz2 config
-└── scripts/
-    ├── apf_controller.py          # APF navigation controller (primary)
-    ├── bubble_band_controller.py  # Bubble Band controller (legacy)
-    ├── scan_frame_fixer.py        # LiDAR frame_id relay
-    └── autonomous_navigator.py    # Early nav prototype
-media/
-├── Simulation.mp4                 # Video proof
-└── screenshots/
-    ├── gazebo_world.png
-    ├── robot_moving.png
-    └── robot_circling_obstacle.png
+If a stale Gazebo process is running from a previous session:
+```bash
+pkill -f "ign gazebo"; pkill -f "ruby.*ign"; sleep 2
 ```
 
 ---
 
-## Technical Notes
+## Expected Terminal Output
 
-### Why `scan_frame_fixer` is needed
+```
+[scan_frame_fixer] ScanFrameFixer: forwarded 50 scans in last 5s ✓
+[Nav] Waypoint 1/4: (2.5, 1.2)   → Waypoint 1 reached!
+[Nav] Waypoint 2/4: (4.0, 0.8)   → Waypoint 2 reached!
+[Nav] Waypoint 3/4: (5.5,-1.2)   → Waypoint 3 reached!
+[Nav] Waypoint 4/4: (8.0, 0.0)   → Waypoint 4 reached!
+[Nav] *** All waypoints done — robot at EXIT! ***
+```
 
-Ignition Gazebo collapses URDF fixed joints when converting URDF→SDF. The LiDAR ends up inside `base_footprint`, so every scan arrives with `frame_id = 'mr_robot/base_footprint/lidar'`. This name doesn't exist in the ROS 2 TF tree (which uses `laser_frame`), causing slam_toolbox to silently drop all scans. `scan_frame_fixer` relays `/scan_raw` → `/scan` with the correct `frame_id`.
-
-### Why APF over Nav2 global planner
-
-The bubble-band + Nav2 approach required the full Nav2 lifecycle stack and a global costmap. It suffered from band collapse (bubble radii ballooning when no obstacle data), use_sim_time timer races, and a dependency on `/odom` that wasn't needed. The APF controller is stateless, needs only the SLAM TF and the LiDAR scan, starts in under a second, and the tangential bypass extension handles the orbit-trap problem in narrow passages.
-
-### NVIDIA PRIME on-demand
-
-Without forcing NVIDIA EGL, Ignition's Sensors plugin defaults to the Intel iGPU. OGRE2 fails to initialise on DRI2/Intel, the GPU LiDAR produces no data, and SLAM never gets a scan. The fix: set `__NV_PRIME_RENDER_OFFLOAD=1` and `__EGL_VENDOR_LIBRARY_FILENAMES` in the launch file before spawning Gazebo.
+Full traversal from entry to exit in approximately 40 seconds.
 
 ---
 

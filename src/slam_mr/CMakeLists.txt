@@ -18,8 +18,6 @@ install(
 install(
   PROGRAMS
     scripts/autonomous_navigator.py
-    scripts/bubble_band_controller.py
-    scripts/apf_controller.py
     scripts/scan_frame_fixer.py
   DESTINATION lib/${PROJECT_NAME}
 )
