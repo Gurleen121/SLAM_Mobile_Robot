@@ -1,0 +1,16 @@
+# GitHub Linguist overrides — accurate language breakdown for a ROS2/Gazebo project
+
+# Launch files are ROS2 Python, keep as Python
+*.launch.py linguist-language=Python
+
+# ROS2 package build files
+CMakeLists.txt linguist-language=CMake
+*.xml linguist-language=XML
+
+# Robot description and world formats
+*.xacro linguist-language=XML
+*.sdf linguist-language=XML
+*.urdf linguist-language=XML
+
+# Configuration
+*.yaml linguist-language=YAML
