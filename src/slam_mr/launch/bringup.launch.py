@@ -51,6 +51,14 @@ def generate_launch_description():
         parameters=[{'use_sim_time': True}, robot_desc]
     )
 
+    joint_state_publisher = Node(
+        package='joint_state_publisher',
+        executable='joint_state_publisher',
+        name='joint_state_publisher',
+        parameters=[{'use_sim_time': True}],
+        output='screen'
+    )
+
     # Robot spawns at the ENTRY zone: x=-4, y=0, yaw=0 (facing exit at +x)
     spawn_robot = Node(
         package='ros_gz_sim',
@@ -233,6 +241,7 @@ def generate_launch_description():
         # Simulation
         gazebo,
         robot_state_publisher,
+        joint_state_publisher,
         spawn_robot,
         bridge,
         scan_frame_fixer,
