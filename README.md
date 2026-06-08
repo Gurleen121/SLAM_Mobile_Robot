@@ -4,7 +4,7 @@ A fully simulated autonomous mobile robot that builds a map of an unknown S-shap
 
 ## 🎥 Simulation Demo
 
-https://github.com/user-attachments/assets/477b4675-7b5a-4f8e-bfc8-d1b45009c34b
+https://github.com/user-attachments/assets/cbfe590f-f1e5-43ca-8ef5-02009890857f
 
 
 ![S-maze navigation demo](https://github.com/user-attachments/assets/fa57a39d-f99d-4dad-b1f5-da0060faf3ea)
