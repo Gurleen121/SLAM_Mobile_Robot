@@ -1,7 +1,7 @@
 # SLAM Mobile Robot — Autonomous S-Maze Navigation
 
 A fully simulated autonomous mobile robot that builds a map of an unknown S-shaped maze in real time using **SLAM Toolbox** and navigates from entry to exit using the **Nav2 A\* global planner** and **Regulated Pure Pursuit (RPP) controller** — all inside **Ignition Gazebo Fortress** with **ROS 2 Humble**.
-**Video:** [[Simulation Video](https://github.com/user-attachments/assets/477b4675-7b5a-4f8e-bfc8-d1b45009c34b )
+**Video:** [[https://github.com/user-attachments/assets/477b4675-7b5a-4f8e-bfc8-d1b45009c34b]
 ![S-maze navigation demo](https://github.com/user-attachments/assets/fa57a39d-f99d-4dad-b1f5-da0060faf3ea)
 
 ---
