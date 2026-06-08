@@ -140,7 +140,7 @@ colcon build --symlink-install
 source install/setup.bash
 
 # Launch (Nav2 A* + RPP + SLAM + RViz)
-ros2 launch slam_mr bringup.launch.py rviz:=true full_nav2:=true
+ros2 launch slam_mr bringup.launch.py rviz:=true
 ```
 
 If a stale Gazebo process is running from a previous session:
