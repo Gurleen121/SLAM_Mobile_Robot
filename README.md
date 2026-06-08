@@ -7,7 +7,7 @@ A fully simulated autonomous mobile robot that builds a map of an unknown S-shap
 https://github.com/user-attachments/assets/cbfe590f-f1e5-43ca-8ef5-02009890857f
 
 
-![S-maze navigation demo](https://github.com/user-attachments/assets/fa57a39d-f99d-4dad-b1f5-da0060faf3ea)
+![S-maze navigation demo](https://github.com/user-attachments/assets/8e70f390-e84b-4d9b-9849-5828f2545529)
 
 ---
 
